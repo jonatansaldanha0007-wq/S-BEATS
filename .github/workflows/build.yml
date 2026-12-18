@@ -1,0 +1,69 @@
+name: S-BEATS Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - '*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate and extract source ZIP
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter 'S_BEATS_FULL_SOURCE_AUDITED*.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'Audited source ZIP not found in repository root.' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath source -Force
+          Get-ChildItem source -Recurse -File | Select-Object -First 80 -ExpandProperty FullName
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build web application
+        shell: pwsh
+        run: |
+          $package = Get-ChildItem source -Filter package.json -Recurse -File | Select-Object -First 1
+          if (-not $package) { Write-Host 'No package.json found; skipping web build.'; exit 0 }
+          Set-Location $package.DirectoryName
+          if (Test-Path package-lock.json) { npm ci } else { npm install }
+          npm run build
+
+      - name: Set up CMake
+        uses: lukka/get-cmake@latest
+
+      - name: Configure native plugin
+        shell: pwsh
+        run: |
+          $cmake = Get-ChildItem source -Filter CMakeLists.txt -Recurse -File |
+            Where-Object { $_.FullName -match 'native[\\/]S_BEATS[\\/]CMakeLists.txt$' } |
+            Select-Object -First 1
+          if (-not $cmake) { throw 'native/S_BEATS/CMakeLists.txt not found.' }
+          "PLUGIN_SOURCE=$($cmake.DirectoryName)" >> $env:GITHUB_ENV
+          cmake -S $cmake.DirectoryName -B build/native -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile native plugin
+        run: cmake --build build/native --config Release --parallel
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: S-BEATS-Windows-Build
+          path: |
+            build/native/**/*.vst3
+            build/native/**/*.VST3
+            source/**/dist/**
+            source/**/build/**
+          if-no-files-found: warn
+          retention-days: 14
