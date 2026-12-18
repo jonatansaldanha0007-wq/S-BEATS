@@ -70,6 +70,14 @@ jobs:
       - name: Configure native plugin
         run: cmake -S source/native/S_BEATS -B build/native -A x64
 
+      - name: Inspect failing C++ source
+        shell: pwsh
+        run: |
+          $file = 'source/native/S_BEATS/Source/Plugin/PluginEditor.cpp'
+          if (-not (Test-Path $file)) { throw "Missing $file" }
+          $lines = Get-Content $file
+          for ($i = 100; $i -lt [Math]::Min(120, $lines.Length); $i++) { Write-Host ("{0}: {1}" -f ($i + 1), $lines[$i]) }
+
       - name: Compile native plugin
         run: cmake --build build/native --config Release --parallel
 
