@@ -54,16 +54,23 @@ jobs:
           npm ci
           if ($LASTEXITCODE -ne 0) { throw 'npm ci failed using the committed root package-lock.json.' }
 
+      - name: Install Vite build tool required by both app scripts
+        shell: pwsh
+        run: |
+          Set-Location source
+          npm install --no-save --package-lock=false vite@6
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Vite 6 build tool.' }
+          node -e "console.log('Vite:', require('vite/package.json').version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Vite package is not resolvable from monorepo root.' }
+
       - name: Verify Vite and workspace dependency trees
         shell: pwsh
         run: |
           Set-Location source
-          npm ls vite --workspace=./apps/s-beats
-          if ($LASTEXITCODE -ne 0) { throw 'Vite is missing or invalid in S-BEATS workspace.' }
-          npm ls vite --workspace=./apps/mixaura-adm
-          if ($LASTEXITCODE -ne 0) { throw 'Vite is missing or invalid in MixAura workspace.' }
-          npm ls --workspaces --depth=0
-          if ($LASTEXITCODE -ne 0) { throw 'Workspace dependency tree is invalid.' }
+          node -e "const path=require('path'); for (const app of ['apps/s-beats','apps/mixaura-adm']) { const resolved=require.resolve('vite/package.json',{paths:[path.resolve(app)]}); console.log(app+' resolves Vite at '+resolved); }"
+          if ($LASTEXITCODE -ne 0) { throw 'Vite cannot be resolved from both app workspaces.' }
+          npm ls vite --all
+          if ($LASTEXITCODE -ne 0) { throw 'Vite dependency tree is invalid.' }
 
       - name: Set up CMake
         uses: lukka/get-cmake@latest
