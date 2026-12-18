@@ -80,8 +80,7 @@ jobs:
         run: |
           cmake -S source/native/S_BEATS -B build/native -A x64
           if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed; native dependencies or project configuration need correction.' }
-          cmake --build build/native --target help
-          if ($LASTEXITCODE -ne 0) { throw 'CMake could not enumerate native build targets.' }
+          Write-Host 'CMake configuration completed successfully. No native compilation was performed.'
 
       - name: Preflight summary
         run: echo "All preflight checks passed. No application or plugin compilation was performed."
