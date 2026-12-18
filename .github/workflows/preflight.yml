@@ -1,0 +1,80 @@
+name: S-BEATS Preflight (no compilation)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/preflight.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract and validate source layout
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter 'S_BEATS_FULL_SOURCE_AUDITED*.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'Audited source ZIP not found.' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath source -Force
+          $required = @(
+            'source/package.json',
+            'source/package-lock.json',
+            'source/apps/s-beats/package.json',
+            'source/apps/mixaura-adm/package.json',
+            'source/native/S_BEATS/CMakeLists.txt'
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) { throw "Required source file missing: $path" }
+          }
+          Write-Host 'Source archive layout: OK'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate monorepo manifests and build scripts
+        shell: pwsh
+        run: |
+          Set-Location source
+          node -e "const fs=require('fs'); const root=require('./package.json'); for (const p of ['./apps/s-beats/package.json','./apps/mixaura-adm/package.json']) { const x=require(p); if (!x.scripts || !x.scripts.build) throw new Error(p+' has no build script'); console.log(p, {name:x.name, build:x.scripts.build}); } console.log('workspaces:', root.workspaces); if (!root.workspaces) throw new Error('Root package.json has no workspaces declaration');"
+          if ($LASTEXITCODE -ne 0) { throw 'Manifest validation failed.' }
+
+      - name: Install exact locked dependencies
+        shell: pwsh
+        run: |
+          Set-Location source
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed using the committed root package-lock.json.' }
+
+      - name: Verify Vite and workspace dependency trees
+        shell: pwsh
+        run: |
+          Set-Location source
+          npm ls vite --workspace=./apps/s-beats
+          if ($LASTEXITCODE -ne 0) { throw 'Vite is missing or invalid in S-BEATS workspace.' }
+          npm ls vite --workspace=./apps/mixaura-adm
+          if ($LASTEXITCODE -ne 0) { throw 'Vite is missing or invalid in MixAura workspace.' }
+          npm ls --workspaces --depth=0
+          if ($LASTEXITCODE -ne 0) { throw 'Workspace dependency tree is invalid.' }
+
+      - name: Set up CMake
+        uses: lukka/get-cmake@latest
+
+      - name: Configure native plugin (no compilation)
+        shell: pwsh
+        run: |
+          cmake -S source/native/S_BEATS -B build/native -A x64
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed; native dependencies or project configuration need correction.' }
+          cmake --build build/native --target help
+          if ($LASTEXITCODE -ne 0) { throw 'CMake could not enumerate native build targets.' }
+
+      - name: Preflight summary
+        run: echo "All preflight checks passed. No application or plugin compilation was performed."
