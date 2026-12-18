@@ -58,8 +58,8 @@ jobs:
         shell: pwsh
         run: |
           Set-Location source
-          npm install --no-save --package-lock=false vite@6
-          if ($LASTEXITCODE -ne 0) { throw 'Could not install Vite 6 build tool.' }
+          npm install --no-save --package-lock=false vite@8.3.4
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Vite 8.3.4 build tool.' }
           node -e "console.log('Vite:', require('vite/package.json').version)"
           if ($LASTEXITCODE -ne 0) { throw 'Vite package is not resolvable from monorepo root.' }
 
