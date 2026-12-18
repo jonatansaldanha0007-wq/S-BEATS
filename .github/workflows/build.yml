@@ -1,11 +1,6 @@
 name: S-BEATS Build
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build.yml'
-      - '*.zip'
   workflow_dispatch:
 
 permissions:
@@ -24,36 +19,56 @@ jobs:
           $zip = Get-ChildItem -Path . -Filter 'S_BEATS_FULL_SOURCE_AUDITED*.zip' | Select-Object -First 1
           if (-not $zip) { throw 'Audited source ZIP not found in repository root.' }
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath source -Force
-          if (-not (Test-Path 'source/apps/s-beats/package.json')) { throw 'S-BEATS app package.json not found in source/apps/s-beats.' }
-          if (-not (Test-Path 'source/native/S_BEATS/CMakeLists.txt')) { throw 'Native plugin CMakeLists.txt not found in source/native/S_BEATS.' }
+          if (-not (Test-Path 'source/package.json')) { throw 'Monorepo root package.json missing.' }
+          if (-not (Test-Path 'source/package-lock.json')) { throw 'Monorepo root package-lock.json missing.' }
+          if (-not (Test-Path 'source/apps/s-beats/package.json')) { throw 'S-BEATS app package.json missing.' }
+          if (-not (Test-Path 'source/apps/mixaura-adm/package.json')) { throw 'MixAura app package.json missing.' }
+          if (-not (Test-Path 'source/native/S_BEATS/CMakeLists.txt')) { throw 'Native plugin CMakeLists.txt missing.' }
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
+      - name: Install monorepo dependencies
+        shell: pwsh
+        run: |
+          Set-Location source
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'Root npm ci failed.' }
+
       - name: Build S-BEATS web app
         shell: pwsh
         run: |
-          Set-Location source/apps/s-beats
-          if (Test-Path package-lock.json) { npm ci } else { npm install }
-          npm run build
+          Set-Location source
+          npm run build --workspace=./apps/s-beats
+          if ($LASTEXITCODE -ne 0) { throw 'S-BEATS build failed.' }
 
       - name: Build MixAura admin app
         shell: pwsh
         run: |
-          Set-Location ../../apps/mixaura-adm
-          if (Test-Path package-lock.json) { npm ci } else { npm install }
-          npm run build
+          Set-Location source
+          npm run build --workspace=./apps/mixaura-adm
+          if ($LASTEXITCODE -ne 0) { throw 'MixAura build failed.' }
 
       - name: Set up CMake
         uses: lukka/get-cmake@latest
 
       - name: Configure native plugin
-        run: cmake -S source/native/S_BEATS -B build/native -A x64 -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S source/native/S_BEATS -B build/native -A x64
 
       - name: Compile native plugin
         run: cmake --build build/native --config Release --parallel
+
+      - name: Verify build outputs
+        shell: pwsh
+        run: |
+          $web = Test-Path 'source/apps/s-beats/dist'
+          $admin = Test-Path 'source/apps/mixaura-adm/dist'
+          $vst3 = Get-ChildItem -Path 'build/native' -Recurse -Directory -Filter '*.vst3' -ErrorAction SilentlyContinue
+          if (-not $web) { throw 'S-BEATS dist output missing.' }
+          if (-not $admin) { throw 'MixAura dist output missing.' }
+          if (-not $vst3) { throw 'VST3 bundle output missing.' }
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -61,8 +76,7 @@ jobs:
           name: S-BEATS-Windows-Build
           path: |
             build/native/**/*.vst3
-            build/native/**/*.VST3
             source/apps/s-beats/dist/**
             source/apps/mixaura-adm/dist/**
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
