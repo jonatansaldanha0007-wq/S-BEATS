@@ -37,18 +37,27 @@ jobs:
           npm ci
           if ($LASTEXITCODE -ne 0) { throw 'Root npm ci failed.' }
 
+      - name: Install Vite build tool
+        shell: pwsh
+        run: |
+          Set-Location source
+          npm install --no-save --package-lock=false vite@6
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Vite 6 build tool.' }
+          node -e "console.log('Vite:', require('vite/package.json').version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Vite is not resolvable after installation.' }
+
       - name: Build S-BEATS web app
         shell: pwsh
         run: |
           Set-Location source
-          npm run build --workspace=./apps/s-beats
+          npm run build --workspace=@project/s-beats
           if ($LASTEXITCODE -ne 0) { throw 'S-BEATS build failed.' }
 
       - name: Build MixAura admin app
         shell: pwsh
         run: |
           Set-Location source
-          npm run build --workspace=./apps/mixaura-adm
+          npm run build --workspace=@project/mixaura-adm
           if ($LASTEXITCODE -ne 0) { throw 'MixAura build failed.' }
 
       - name: Set up CMake
