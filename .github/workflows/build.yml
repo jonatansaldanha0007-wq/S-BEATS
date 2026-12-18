@@ -1,4 +1,3 @@
-# Build workflow for S-BEATS (Windows)
 name: S-BEATS Build
 
 on:
@@ -25,19 +24,29 @@ jobs:
           $zip = Get-ChildItem -Path . -Filter 'S_BEATS_FULL_SOURCE_AUDITED*.zip' | Select-Object -First 1
           if (-not $zip) { throw 'Audited source ZIP not found in repository root.' }
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath source -Force
-          Get-ChildItem source -Recurse -File | Select-Object -First 80 -ExpandProperty FullName
+          if (-not (Test-Path 'source/apps/s-beats/package.json')) { throw 'S-BEATS app package.json not found in source/apps/s-beats.' }
+          if (-not (Test-Path 'source/native/S_BEATS/CMakeLists.txt')) { throw 'Native plugin CMakeLists.txt not found in source/native/S_BEATS.' }
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            source/apps/s-beats/package-lock.json
+            source/apps/mixaura-adm/package-lock.json
 
-      - name: Build web application
+      - name: Build S-BEATS web app
         shell: pwsh
         run: |
-          $package = Get-ChildItem source -Filter package.json -Recurse -File | Select-Object -First 1
-          if (-not $package) { Write-Host 'No package.json found; skipping web build.'; exit 0 }
-          Set-Location $package.DirectoryName
+          Set-Location source/apps/s-beats
+          if (Test-Path package-lock.json) { npm ci } else { npm install }
+          npm run build
+
+      - name: Build MixAura admin app
+        shell: pwsh
+        run: |
+          Set-Location ../../apps/mixaura-adm
           if (Test-Path package-lock.json) { npm ci } else { npm install }
           npm run build
 
@@ -45,14 +54,7 @@ jobs:
         uses: lukka/get-cmake@latest
 
       - name: Configure native plugin
-        shell: pwsh
-        run: |
-          $cmake = Get-ChildItem source -Filter CMakeLists.txt -Recurse -File |
-            Where-Object { $_.FullName -match 'native[\\/]S_BEATS[\\/]CMakeLists.txt$' } |
-            Select-Object -First 1
-          if (-not $cmake) { throw 'native/S_BEATS/CMakeLists.txt not found.' }
-          "PLUGIN_SOURCE=$($cmake.DirectoryName)" >> $env:GITHUB_ENV
-          cmake -S $cmake.DirectoryName -B build/native -A x64 -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S source/native/S_BEATS -B build/native -A x64 -DCMAKE_BUILD_TYPE=Release
 
       - name: Compile native plugin
         run: cmake --build build/native --config Release --parallel
@@ -64,7 +66,7 @@ jobs:
           path: |
             build/native/**/*.vst3
             build/native/**/*.VST3
-            source/**/dist/**
-            source/**/build/**
+            source/apps/s-beats/dist/**
+            source/apps/mixaura-adm/dist/**
           if-no-files-found: warn
           retention-days: 14
