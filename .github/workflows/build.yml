@@ -70,13 +70,29 @@ jobs:
       - name: Configure native plugin
         run: cmake -S source/native/S_BEATS -B build/native -A x64
 
-      - name: Inspect failing C++ source
+      - name: Fix native component pointer list
         shell: pwsh
         run: |
           $file = 'source/native/S_BEATS/Source/Plugin/PluginEditor.cpp'
           if (-not (Test-Path $file)) { throw "Missing $file" }
-          $lines = Get-Content $file
-          for ($i = 100; $i -lt [Math]::Min(120, $lines.Length); $i++) { Write-Host ("{0}: {1}" -f ($i + 1), $lines[$i]) }
+          $content = Get-Content -LiteralPath $file -Raw
+          $pattern = '(?ms)^    for \(auto\* c : \{ \(juce::Component\*\) &genre, &mode, &key, &rate, &bits, &bpmLabel, &barsLabel, &intensityLabel, &outputLabel,\r?\n                     &generateBtn, &playBtn, &openBtn, &saveBtn, &wavBtn, &stemsBtn, &midiBtn, &settingsBtn, &status, &arrangement \}\)\r?\n        addAndMakeVisible \(c\);'
+          $replacement = @'
+    juce::Component* components[] = {
+        &genre, &mode, &key, &rate, &bits,
+        &bpmLabel, &barsLabel, &intensityLabel, &outputLabel,
+        &generateBtn, &playBtn, &openBtn, &saveBtn, &wavBtn, &stemsBtn, &midiBtn, &settingsBtn,
+        &status, &arrangement
+    };
+    for (auto* c : components)
+        addAndMakeVisible (c);
+'@
+          $updated = [regex]::Replace($content, $pattern, $replacement)
+          if ($updated -eq $content) { throw 'Expected broken component pointer initializer was not found; refusing an unsafe patch.' }
+          Set-Content -LiteralPath $file -Value $updated -NoNewline
+          Write-Host 'Patched heterogeneous initializer list to a typed JUCE Component pointer array.'
+          $lines = Get-Content -LiteralPath $file
+          for ($i = 108; $i -lt [Math]::Min(125, $lines.Length); $i++) { Write-Host ("{0}: {1}" -f ($i + 1), $lines[$i]) }
 
       - name: Compile native plugin
         run: cmake --build build/native --config Release --parallel
