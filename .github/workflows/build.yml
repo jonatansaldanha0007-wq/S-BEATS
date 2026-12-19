@@ -77,16 +77,16 @@ jobs:
           if (-not (Test-Path $file)) { throw "Missing $file" }
           $content = Get-Content -LiteralPath $file -Raw
           $pattern = '(?ms)^    for \(auto\* c : \{ \(juce::Component\*\) &genre, &mode, &key, &rate, &bits, &bpmLabel, &barsLabel, &intensityLabel, &outputLabel,\r?\n                     &generateBtn, &playBtn, &openBtn, &saveBtn, &wavBtn, &stemsBtn, &midiBtn, &settingsBtn, &status, &arrangement \}\)\r?\n        addAndMakeVisible \(c\);'
-          $replacement = @'
-    juce::Component* components[] = {
-        &genre, &mode, &key, &rate, &bits,
-        &bpmLabel, &barsLabel, &intensityLabel, &outputLabel,
-        &generateBtn, &playBtn, &openBtn, &saveBtn, &wavBtn, &stemsBtn, &midiBtn, &settingsBtn,
-        &status, &arrangement
-    };
-    for (auto* c : components)
-        addAndMakeVisible (c);
-'@
+          $replacement = @(
+            '    juce::Component* components[] = {',
+            '        &genre, &mode, &key, &rate, &bits,',
+            '        &bpmLabel, &barsLabel, &intensityLabel, &outputLabel,',
+            '        &generateBtn, &playBtn, &openBtn, &saveBtn, &wavBtn, &stemsBtn, &midiBtn, &settingsBtn,',
+            '        &status, &arrangement',
+            '    };',
+            '    for (auto* c : components)',
+            '        addAndMakeVisible (c);'
+          ) -join [Environment]::NewLine
           $updated = [regex]::Replace($content, $pattern, $replacement)
           if ($updated -eq $content) { throw 'Expected broken component pointer initializer was not found; refusing an unsafe patch.' }
           Set-Content -LiteralPath $file -Value $updated -NoNewline
